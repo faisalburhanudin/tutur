@@ -113,7 +113,7 @@
       </fieldset>
       <button class="speak" id="speak"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 1l11 6-11 6z" fill="currentColor"/></svg>Speak</button>
     </div>
-    <p id="status" role="status">The model (20 MB) loads when you press Speak.</p>
+    <p id="status" role="status">Loading the voice…</p>
   </section>
 
   <ul class="stats">
@@ -159,8 +159,9 @@ let player = new Audio();
 let playing = null;
 function play(src, button) {
   player.pause();
+  if (src) stopSpeech();
   if (playing) playing.setAttribute("aria-pressed", "false"), (playing.innerHTML = PLAY);
-  if (playing === button) return (playing = null);
+  if (!src || playing === button) return (playing = null);
   player = new Audio(src);
   playing = button;
   if (button) button.setAttribute("aria-pressed", "true"), (button.innerHTML = STOP);
@@ -199,10 +200,8 @@ function load() {
   return engine;
 }
 
-async function speak(text, sid) {
+async function speak(text, sid, onChunk) {
   const { ort, g2p, phonemeIds, cfg, sess } = await load();
-  const t = performance.now();
-  const chunks = [];
   for (const s of await g2p(text)) {
     const ids = phonemeIds([s], cfg.phoneme_id_map);
     const out = await sess.run({
@@ -211,35 +210,51 @@ async function speak(text, sid) {
       scales: new ort.Tensor("float32", Float32Array.of(0.667, 1.0, 0.8), [3]),
       sid: new ort.Tensor("int64", BigInt64Array.of(BigInt(sid)), [1]),
     });
-    chunks.push(out.output.data);
+    onChunk?.(out.output.data, cfg.audio.sample_rate);
   }
-  const audio = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
-  let o = 0;
-  for (const c of chunks) audio.set(c, o), (o += c.length);
-  const peak = audio.reduce((m, x) => Math.max(m, Math.abs(x)), 0) || 1;
-  return { audio: audio.map((x) => (x * 0.95) / peak), sr: cfg.audio.sample_rate, ms: performance.now() - t };
 }
 
-function wav(audio, sr) {
-  const b = new DataView(new ArrayBuffer(44 + audio.length * 2));
-  const w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
-  w(0, "RIFF"), b.setUint32(4, 36 + audio.length * 2, true), w(8, "WAVEfmt ");
-  b.setUint32(16, 16, true), b.setUint16(20, 1, true), b.setUint16(22, 1, true);
-  b.setUint32(24, sr, true), b.setUint32(28, sr * 2, true), b.setUint16(32, 2, true), b.setUint16(34, 16, true);
-  w(36, "data"), b.setUint32(40, audio.length * 2, true);
-  audio.forEach((x, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
-  return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+let ctx, sources = [];
+function stopSpeech() {
+  sources.forEach((s) => s.stop());
+  sources = [];
 }
+
+let ready = false;
+speak("Halo.", 0)
+  .then(() => ((ready = true), ($("status").textContent = "Ready. Type anything in Indonesian and press Speak.")))
+  .catch(() => (($("status").textContent = "Could not load the voice. Press Speak to try again."), (engine = undefined)));
 
 $("speak").onclick = async () => {
   const text = $("text").value.trim();
   if (!text) return $("text").focus();
   $("speak").disabled = true;
-  if (!engine) $("status").textContent = "Loading the model (20 MB, once)…";
+  if (!ready) $("status").textContent = "Loading the voice…";
+  // Created on the click: browsers only allow audio to start from a user gesture.
+  ctx ??= new AudioContext();
+  ctx.resume();
+  play(null, null);
+  stopSpeech();
+  const t = performance.now();
+  let first, seconds = 0, next = 0;
   try {
-    const { audio, sr, ms } = await speak(text, document.querySelector("[name=sid]:checked").value);
-    $("status").textContent = `${(audio.length / sr).toFixed(1)} s of speech made in ${Math.round(ms)} ms, in your browser.`;
-    play(wav(audio, sr), null);
+    // Play each sentence as soon as it is ready, so long text starts at once.
+    await speak(text, document.querySelector("[name=sid]:checked").value, (data, sr) => {
+      first ??= performance.now() - t;
+      const peak = data.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+      const buf = ctx.createBuffer(1, data.length, sr);
+      buf.copyToChannel(peak > 0.95 ? data.map((x) => (x * 0.95) / peak) : data, 0);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      next = Math.max(next, ctx.currentTime);
+      src.start(next);
+      next += buf.duration;
+      seconds += buf.duration;
+      sources.push(src);
+    });
+    ready = true;
+    $("status").textContent = `First sound in ${Math.round(first)} ms. ${seconds.toFixed(1)} s of speech, made in your browser.`;
   } catch (e) {
     $("status").textContent = "Something went wrong: " + e.message;
     engine = undefined;
