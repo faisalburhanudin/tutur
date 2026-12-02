@@ -1,5 +1,7 @@
 # Tutur: Indonesian TTS
 
+Demo: https://faisalburhanudin.github.io/tutur/ · Model: [v1 release](https://github.com/faisalburhanudin/tutur/releases/tag/v1)
+
 Fast TTS that runs on CPU: faster than real time, with a short wait before the
 first sound.
 
@@ -35,3 +37,7 @@ teacher (`train/eval.py`).
 - Intelligibility: CER with Whisper forced to Indonesian.
 - Pass: `id_share` >= 0.9, CER <= 0.1, pitch 0.8–1.25× the reference.
 - Speed: real-time factor on CPU, including the browser.
+
+## License
+
+[CC BY 4.0](LICENSE). Based on Piper's LibriTTS-R checkpoint (CC BY 4.0).
