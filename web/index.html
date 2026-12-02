@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tutur</title>
+<style>
+  body { font: 16px system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 16px; }
+  textarea { width: 100%; height: 6rem; font: inherit; box-sizing: border-box; }
+  audio { width: 100%; margin-top: 1rem; }
+  #status { font: 13px ui-monospace, monospace; color: #666; }
+</style>
+</head>
+<body>
+<h1>Tutur: Indonesian TTS</h1>
+<textarea id="text" placeholder="Tulis teks bahasa Indonesia di sini, misalnya: Selamat pagi, harga tiketnya 25 ribu rupiah."></textarea>
+<p>
+  <label>Voice (SID) <select id="sid"></select></label>
+  <button id="speak" disabled>Speak</button>
+</p>
+<div id="status">Loading…</div>
+<audio id="audio" controls></audio>
+<script type="module">
+import * as ort from "./node_modules/onnxruntime-web/dist/ort.wasm.min.mjs";
+import ESpeakNg from "./node_modules/espeak-ng/dist/espeak-ng.js";
+import { makeG2P, phonemeIds } from "./g2p.mjs";
+
+const MODEL = "model/tutur.onnx";
+const $ = (id) => document.getElementById(id);
+
+ort.env.wasm.wasmPaths = new URL("./node_modules/onnxruntime-web/dist/", location.href).href;
+// WASM threads need a cross-origin isolated page, which browsers allow only on HTTPS or localhost.
+ort.env.wasm.numThreads = crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+
+// espeak-ng runs its CLI once per clause; compile the wasm once and reuse it.
+const espeakWasm = await WebAssembly.compileStreaming(fetch("./node_modules/espeak-ng/dist/espeak-ng.wasm"));
+const g2p = makeG2P(ESpeakNg, {
+  instantiateWasm(imports, done) {
+    WebAssembly.instantiate(espeakWasm, imports).then((inst) => done(inst, espeakWasm));
+    return {};
+  },
+});
+const cfg = await (await fetch(MODEL + ".json")).json();
+const sess = await ort.InferenceSession.create(MODEL, { executionProviders: ["wasm"] });
+const sr = cfg.audio.sample_rate;
+
+for (const [name, id] of Object.entries(cfg.speaker_id_map || { voice: 0 })) $("sid").add(new Option(`${id} · ${name}`, id));
+$("status").textContent = `Ready, ${ort.env.wasm.numThreads} thread(s).`;
+$("speak").disabled = false;
+
+async function speak(text, sid) {
+  const chunks = [];
+  for (const s of await g2p(text)) {
+    const ids = phonemeIds([s], cfg.phoneme_id_map);
+    const out = await sess.run({
+      input: new ort.Tensor("int64", BigInt64Array.from(ids, BigInt), [1, ids.length]),
+      input_lengths: new ort.Tensor("int64", BigInt64Array.of(BigInt(ids.length)), [1]),
+      scales: new ort.Tensor("float32", Float32Array.of(0.667, 1.0, 0.8), [3]),
+      sid: new ort.Tensor("int64", BigInt64Array.of(BigInt(sid)), [1]),
+    });
+    chunks.push(out.output.data);
+  }
+  const audio = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+  let o = 0;
+  for (const c of chunks) audio.set(c, o), (o += c.length);
+  // Voices keep the loudness of their reference recordings (up to 23 dB apart), so match them here.
+  const rms = Math.sqrt(audio.reduce((s, x) => s + x * x, 0) / audio.length) || 1;
+  const peak = audio.reduce((m, x) => Math.max(m, Math.abs(x)), 0) || 1;
+  const gain = Math.min(0.1 / rms, 0.95 / peak);
+  return audio.map((x) => x * gain);
+}
+
+function wav(audio) {
+  const b = new DataView(new ArrayBuffer(44 + audio.length * 2));
+  const w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"), b.setUint32(4, 36 + audio.length * 2, true), w(8, "WAVEfmt ");
+  b.setUint32(16, 16, true), b.setUint16(20, 1, true), b.setUint16(22, 1, true);
+  b.setUint32(24, sr, true), b.setUint32(28, sr * 2, true), b.setUint16(32, 2, true), b.setUint16(34, 16, true);
+  w(36, "data"), b.setUint32(40, audio.length * 2, true);
+  audio.forEach((x, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
+  return new Blob([b], { type: "audio/wav" });
+}
+
+$("speak").onclick = async () => {
+  const text = $("text").value.trim() || $("text").placeholder.replace(/^.*misalnya: /, "");
+  $("speak").disabled = true;
+  const t = performance.now();
+  const audio = await speak(text, +$("sid").value);
+  const sec = audio.length / sr;
+  $("status").textContent = `${sec.toFixed(1)} s of audio in ${Math.round(performance.now() - t)} ms, RTF ${((performance.now() - t) / 1000 / sec).toFixed(2)}`;
+  URL.revokeObjectURL($("audio").src);
+  $("audio").src = URL.createObjectURL(wav(audio));
+  $("audio").play();
+  $("speak").disabled = false;
+};
+</script>
+</body>
+</html>

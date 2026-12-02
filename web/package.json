@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "dependencies": {
+    "espeak-ng": "1.0.2",
+    "onnxruntime-web": "1.31.1"
+  }
+}

@@ -1,0 +1,9 @@
+.venv/
+.direnv/
+__pycache__/
+text/raw*.jsonl
+speech/data/
+speech/out/
+train/out/
+smoke/
+*.log

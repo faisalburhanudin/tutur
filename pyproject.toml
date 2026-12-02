@@ -1,0 +1,31 @@
+[project]
+name = "tutur"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = [
+    "cython>=3.1",
+    "faster-whisper>=1.2.1",
+    "huggingface-hub>=0.30",
+    "jiwer>=4.0.0",
+    "librosa>=0.11",
+    "num2words>=0.5.14",
+    "nvidia-cublas-cu12",
+    "onnx>=1.19",
+    "onnxruntime>=1.20",
+    "pandas>=2",
+    "piper-tts[train]==1.8.0",
+    "scikit-learn>=1.6",
+    "soundfile>=0.13",
+    "tabulate>=0.9",
+    "torch",
+    "torchaudio",
+    "transformers",
+    "vllm>=0.11",
+    "voxcpm>=2.0.3",
+]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+extend-select = ["I"]
