@@ -1,4 +1,4 @@
-"""FLEURS Indonesian (male voices) and the clips in voices.json (female voices, Common Voice 19 and LibriVox, CC0)."""
+"""FLEURS Indonesian and the clips in voices.json (female voices, Common Voice 19 and LibriVox, CC0)."""
 
 import json
 import tarfile

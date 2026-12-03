@@ -18,8 +18,8 @@ All training speech is synthetic.
   (mobil/kereta, kantor/pejabat, uang/wang), questions.
 - **Speech** (`speech/`): VoxCPM2 clones a native Indonesian reference
   (6–12 s, audio only), cfg 2.0, 10 steps.
-  - Male: 20 speakers from FLEURS Indonesian (CC-BY 4.0).
-  - Female: 22 speakers from Common Voice 19 and LibriVox Indonesia (CC0).
+  - 20 speakers from FLEURS Indonesian (9 male, 11 female, CC-BY 4.0).
+  - 22 female speakers from Common Voice 19 and LibriVox Indonesia (CC0).
 - **Filter:** keep a clip if `id_share` >= 0.9, CER <= 0.1, and its pitch is
   0.8–1.25× the reference pitch.
 

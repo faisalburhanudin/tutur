@@ -16,7 +16,7 @@ SR = 24000
 
 
 def write_voices(out):
-    """20 male voices from FLEURS (it has almost no female ones), then the female voices in voices.json."""
+    """20 random FLEURS voices (male and female), then the female voices in voices.json."""
     out.mkdir(parents=True, exist_ok=True)
     df = pd.read_parquet("data/fleurs_train.parquet")
     df = df[(df["num_samples"] / 16000).between(6, 12)].sample(20, random_state=0)
