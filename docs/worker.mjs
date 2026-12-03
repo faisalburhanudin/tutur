@@ -1,6 +1,7 @@
 // Runs espeak-ng and the model off the main thread, so the page never freezes.
 const ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
 const ESPEAK = "https://cdn.jsdelivr.net/npm/espeak-ng@1.0.2/dist/";
+const MIN_WORDS = 8;
 const MAX_WORDS = 30;
 
 async function download(url) {
@@ -41,33 +42,35 @@ const [cfg, sess] = await Promise.all([
 ]);
 
 // Sentences, with long ones cut after a comma or at MAX_WORDS, so the first sound comes fast.
+// Short ones are joined to the next: alone, "Halo!" comes out garbled.
 function chunks(text) {
   const out = [];
+  let cur = [];
   for (const sentence of text.split(/(?<=[.!?])\s+/)) {
-    let cur = [];
     for (const w of sentence.split(/\s+/).filter(Boolean)) {
       cur.push(w);
       if (cur.length >= MAX_WORDS || (cur.length >= MAX_WORDS / 2 && /[,;:]$/.test(w))) out.push(cur.join(" ")), (cur = []);
     }
-    if (cur.length) out.push(cur.join(" "));
+    if (cur.length >= MIN_WORDS) out.push(cur.join(" ")), (cur = []);
   }
+  if (cur.length) out.push(cur.join(" "));
   return out;
 }
 
-async function synth(text, sid, onChunk) {
-  for (const s of await g2p(text)) {
-    const ids = phonemeIds([s], cfg.phoneme_id_map);
-    const out = await sess.run({
-      input: new ort.Tensor("int64", BigInt64Array.from(ids, BigInt), [1, ids.length]),
-      input_lengths: new ort.Tensor("int64", BigInt64Array.of(BigInt(ids.length)), [1]),
-      scales: new ort.Tensor("float32", Float32Array.of(0.667, 1.0, 0.8), [3]),
-      sid: new ort.Tensor("int64", BigInt64Array.of(BigInt(sid)), [1]),
-    });
-    onChunk(out.output.data);
-  }
+async function synth(text, sid) {
+  // One call for the whole chunk: the model needs the context.
+  const phonemes = (await g2p(text)).flatMap((s, i) => (i ? [" ", ...s] : s));
+  const ids = phonemeIds([phonemes], cfg.phoneme_id_map);
+  const out = await sess.run({
+    input: new ort.Tensor("int64", BigInt64Array.from(ids, BigInt), [1, ids.length]),
+    input_lengths: new ort.Tensor("int64", BigInt64Array.of(BigInt(ids.length)), [1]),
+    scales: new ort.Tensor("float32", Float32Array.of(0.667, 1.0, 0.8), [3]),
+    sid: new ort.Tensor("int64", BigInt64Array.of(BigInt(sid)), [1]),
+  });
+  return out.output.data;
 }
 
-await synth("Halo.", 0, () => {});
+await synth("Halo.", 0);
 postMessage({ ready: true, sampleRate: cfg.audio.sample_rate });
 
 let latest = 0;
@@ -79,7 +82,9 @@ onmessage = ({ data: { id, text, sid } }) => {
     try {
       for (const chunk of chunks(text)) {
         if (id !== latest) return;
-        await synth(chunk, sid, (audio) => postMessage({ id, audio }, [audio.buffer]));
+        const audio = await synth(chunk, sid);
+        if (id !== latest) return;
+        postMessage({ id, audio }, [audio.buffer]);
         await new Promise((r) => setTimeout(r));
       }
       postMessage({ id, done: true });
