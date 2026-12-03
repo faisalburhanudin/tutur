@@ -68,6 +68,16 @@
     border: 0; border-radius: 999px; padding: 11px 26px; font-family: inherit; font-size: 16px; font-weight: 600; line-height: 1; cursor: pointer;
     background: var(--brand); color: var(--brand-ink); display: inline-flex; gap: 8px; align-items: center;
   }
+  .speak:disabled {
+    cursor: progress; color: var(--ink); font-variant-numeric: tabular-nums;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--brand) 35%, var(--soft)) 0 var(--p, 0%), var(--soft) 0) no-repeat;
+  }
+  .speak:disabled::before {
+    content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { .speak:disabled::before { animation: none; } }
   #status { margin: 12px 0 0; min-height: 1.5em; font-size: 14px; color: var(--dim); font-variant-numeric: tabular-nums; }
 
   .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 40px 0 0; padding: 0; list-style: none; }
@@ -110,7 +120,7 @@
         <label><input type="radio" name="sid" value="2">Female 3</label>
         <label><input type="radio" name="sid" value="3">Male</label>
       </fieldset>
-      <button class="speak" id="speak"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 1l11 6-11 6z" fill="currentColor"/></svg>Speak</button>
+      <button class="speak" id="speak" disabled>Loading</button>
     </div>
     <p id="status" role="status">Loading the voice…</p>
   </section>
@@ -175,15 +185,27 @@ function stopSpeech() {
   sources.forEach((s) => s.stop());
   sources = [];
 }
+function setLoading(on) {
+  $("speak").disabled = on;
+  $("speak").innerHTML = on ? "Loading" : '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 1l11 6-11 6z" fill="currentColor"/></svg>Speak';
+  $("speak").style.removeProperty("--p");
+}
 function load() {
+  setLoading(true);
   worker = new Worker("worker.mjs", { type: "module" });
   worker.onerror = () => {
     worker = sampleRate = undefined;
+    setLoading(false);
     $("status").textContent = "Could not load the voice. Press Speak to try again.";
   };
   worker.onmessage = ({ data }) => {
+    if (data.progress !== undefined) {
+      $("speak").textContent = `Loading ${Math.floor(data.progress * 100)}%`;
+      return $("speak").style.setProperty("--p", data.progress * 100 + "%");
+    }
     if (data.ready) {
       sampleRate = data.sampleRate;
+      setLoading(false);
       $("status").textContent = "Ready. Type anything in Indonesian and press Speak.";
       if (pending) worker.postMessage(pending), (pending = undefined);
       return;

@@ -3,6 +3,23 @@ const ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
 const ESPEAK = "https://cdn.jsdelivr.net/npm/espeak-ng@1.0.2/dist/";
 const MAX_WORDS = 30;
 
+async function download(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  const total = Number(r.headers.get("content-length"));
+  const parts = [];
+  let loaded = 0;
+  const reader = r.body.getReader();
+  for (let part; !(part = await reader.read()).done; ) {
+    parts.push(part.value);
+    loaded += part.value.length;
+    // content-length is the compressed size when the server gzips.
+    if (total) postMessage({ progress: Math.min(1, loaded / total) });
+  }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+const model = download("model/tutur.onnx");
+
 const [ort, { default: ESpeakNg }, { makeG2P, phonemeIds }] = await Promise.all([
   import(ORT + "ort.wasm.min.mjs"),
   import(ESPEAK + "espeak-ng.js"),
@@ -20,7 +37,7 @@ const g2p = makeG2P(ESpeakNg, {
 });
 const [cfg, sess] = await Promise.all([
   fetch("model/tutur.onnx.json").then((r) => r.json()),
-  ort.InferenceSession.create("model/tutur.onnx", { executionProviders: ["wasm"] }),
+  model.then((m) => ort.InferenceSession.create(m, { executionProviders: ["wasm"] })),
 ]);
 
 // Sentences, with long ones cut after a comma or at MAX_WORDS, so the first sound comes fast.
