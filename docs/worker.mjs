@@ -58,9 +58,8 @@ function chunks(text) {
 }
 
 async function synth(text, sid) {
-  // One call for the whole chunk: the model needs the context.
-  const phonemes = (await g2p(text)).flatMap((s, i) => (i ? [" ", ...s] : s));
-  const ids = phonemeIds([phonemes], cfg.phoneme_id_map);
+  // One call for the whole chunk: the model needs the context. Each sentence keeps its own ^…$, as in training.
+  const ids = phonemeIds(await g2p(text), cfg.phoneme_id_map);
   const out = await sess.run({
     input: new ort.Tensor("int64", BigInt64Array.from(ids, BigInt), [1, ids.length]),
     input_lengths: new ort.Tensor("int64", BigInt64Array.of(BigInt(ids.length)), [1]),
