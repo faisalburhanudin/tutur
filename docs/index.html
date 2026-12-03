@@ -68,7 +68,6 @@
     border: 0; border-radius: 999px; padding: 11px 26px; font-family: inherit; font-size: 16px; font-weight: 600; line-height: 1; cursor: pointer;
     background: var(--brand); color: var(--brand-ink); display: inline-flex; gap: 8px; align-items: center;
   }
-  .speak:disabled { opacity: 0.6; cursor: progress; }
   #status { margin: 12px 0 0; min-height: 1.5em; font-size: 14px; color: var(--dim); font-variant-numeric: tabular-nums; }
 
   .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 40px 0 0; padding: 0; list-style: none; }
@@ -150,8 +149,6 @@ echo "Selamat pagi!" | python -m piper -m tutur.onnx -s 0 -f pagi.wav</code></pr
 
 <script type="module">
 const $ = (id) => document.getElementById(id);
-const ORT = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
-const ESPEAK = "https://cdn.jsdelivr.net/npm/espeak-ng@1.0.2/dist/";
 const PLAY = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1l10 6-10 6z" fill="currentColor"/></svg>';
 const STOP = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect width="12" height="12" rx="2" fill="currentColor"/></svg>';
 
@@ -166,100 +163,64 @@ function play(src, button) {
   playing = button;
   if (button) button.setAttribute("aria-pressed", "true"), (button.innerHTML = STOP);
   player.onended = () => button && (button.setAttribute("aria-pressed", "false"), (button.innerHTML = PLAY), (playing = null));
-  player.play();
+  player.play().catch(() => {});
 }
 for (const b of document.querySelectorAll(".samples button")) {
   b.innerHTML = PLAY;
   b.onclick = () => play(b.dataset.src, b);
 }
 
-let engine;
-function load() {
-  engine ??= (async () => {
-    const [ort, { default: ESpeakNg }, { makeG2P, phonemeIds }] = await Promise.all([
-      import(ORT + "ort.wasm.min.mjs"),
-      import(ESPEAK + "espeak-ng.js"),
-      import("./g2p.mjs"),
-    ]);
-    ort.env.wasm.wasmPaths = ORT;
-    ort.env.wasm.numThreads = crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
-    // espeak-ng starts a fresh instance per clause; compile its wasm once.
-    const wasm = await WebAssembly.compileStreaming(fetch(ESPEAK + "espeak-ng.wasm"));
-    const g2p = makeG2P(ESpeakNg, {
-      instantiateWasm(imports, done) {
-        WebAssembly.instantiate(wasm, imports).then((inst) => done(inst, wasm));
-        return {};
-      },
-    });
-    const [cfg, sess] = await Promise.all([
-      fetch("model/tutur.onnx.json").then((r) => r.json()),
-      ort.InferenceSession.create("model/tutur.onnx", { executionProviders: ["wasm"] }),
-    ]);
-    return { ort, g2p, phonemeIds, cfg, sess };
-  })();
-  return engine;
-}
-
-async function speak(text, sid, onChunk) {
-  const { ort, g2p, phonemeIds, cfg, sess } = await load();
-  for (const s of await g2p(text)) {
-    const ids = phonemeIds([s], cfg.phoneme_id_map);
-    const out = await sess.run({
-      input: new ort.Tensor("int64", BigInt64Array.from(ids, BigInt), [1, ids.length]),
-      input_lengths: new ort.Tensor("int64", BigInt64Array.of(BigInt(ids.length)), [1]),
-      scales: new ort.Tensor("float32", Float32Array.of(0.667, 1.0, 0.8), [3]),
-      sid: new ort.Tensor("int64", BigInt64Array.of(BigInt(sid)), [1]),
-    });
-    onChunk?.(out.output.data, cfg.audio.sample_rate);
-  }
-}
-
-let ctx, sources = [];
+let worker, sampleRate, pending, current = 0, ctx, sources = [], next = 0, first, seconds, t;
 function stopSpeech() {
   sources.forEach((s) => s.stop());
   sources = [];
 }
+function load() {
+  worker = new Worker("worker.mjs", { type: "module" });
+  worker.onerror = () => {
+    worker = sampleRate = undefined;
+    $("status").textContent = "Could not load the voice. Press Speak to try again.";
+  };
+  worker.onmessage = ({ data }) => {
+    if (data.ready) {
+      sampleRate = data.sampleRate;
+      $("status").textContent = "Ready. Type anything in Indonesian and press Speak.";
+      if (pending) worker.postMessage(pending), (pending = undefined);
+      return;
+    }
+    if (data.id !== current) return;
+    if (data.error) return ($("status").textContent = "Something went wrong: " + data.error);
+    if (data.done) return ($("status").textContent = `First sound in ${Math.round(first)} ms. ${seconds.toFixed(1)} s of speech, made in your browser.`);
+    first ??= performance.now() - t;
+    const peak = data.audio.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+    if (peak > 0.95) data.audio.forEach((x, i, a) => (a[i] = (x * 0.95) / peak));
+    const buf = ctx.createBuffer(1, data.audio.length, sampleRate);
+    buf.copyToChannel(data.audio, 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    next = Math.max(next, ctx.currentTime);
+    src.start(next);
+    next += buf.duration;
+    seconds += buf.duration;
+    sources.push(src);
+  };
+}
+load();
 
-let ready = false;
-speak("Halo.", 0)
-  .then(() => ((ready = true), ($("status").textContent = "Ready. Type anything in Indonesian and press Speak.")))
-  .catch(() => (($("status").textContent = "Could not load the voice. Press Speak to try again."), (engine = undefined)));
-
-$("speak").onclick = async () => {
+$("speak").onclick = () => {
   const text = $("text").value.trim();
   if (!text) return $("text").focus();
-  $("speak").disabled = true;
-  if (!ready) $("status").textContent = "Loading the voice…";
   // Created on the click: browsers only allow audio to start from a user gesture.
   ctx ??= new AudioContext();
   ctx.resume();
   play(null, null);
   stopSpeech();
-  const t = performance.now();
-  let first, seconds = 0, next = 0;
-  try {
-    // Play each sentence as soon as it is ready, so long text starts at once.
-    await speak(text, document.querySelector("[name=sid]:checked").value, (data, sr) => {
-      first ??= performance.now() - t;
-      const peak = data.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
-      const buf = ctx.createBuffer(1, data.length, sr);
-      buf.copyToChannel(peak > 0.95 ? data.map((x) => (x * 0.95) / peak) : data, 0);
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.connect(ctx.destination);
-      next = Math.max(next, ctx.currentTime);
-      src.start(next);
-      next += buf.duration;
-      seconds += buf.duration;
-      sources.push(src);
-    });
-    ready = true;
-    $("status").textContent = `First sound in ${Math.round(first)} ms. ${seconds.toFixed(1)} s of speech, made in your browser.`;
-  } catch (e) {
-    $("status").textContent = "Something went wrong: " + e.message;
-    engine = undefined;
-  }
-  $("speak").disabled = false;
+  if (!worker) load();
+  const job = { id: ++current, text, sid: Number(document.querySelector("[name=sid]:checked").value) };
+  (t = performance.now()), (first = undefined), (seconds = 0), (next = 0);
+  if (sampleRate) worker.postMessage(job), ($("status").textContent = "Speaking…");
+  else (pending = job), ($("status").textContent = "Loading the voice…");
 };
 </script>
 </body>
