@@ -7,3 +7,5 @@ speech/out/
 train/out/
 smoke/
 *.log
+web/node_modules/
+web/model/
