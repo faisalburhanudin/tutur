@@ -32,7 +32,7 @@ STEPS = [
     ("speech", "out/train/filtered.jsonl", [[PY, "filter.py", "out/train"]]),
     ("speech", "out/synth/manifest.jsonl", [[PY, "generate.py", "../text/test.txt", "out/synth"]]),
     ("speech", "out/synth/scored.jsonl", [[PY, "filter.py", "out/synth"]]),
-    ("train", "out/run/lightning_logs/version_0/checkpoints/last.ckpt", [[PY, "train.py"]]),
+    ("train", "out/run/done", [[PY, "train.py"]]),
     ("train", "out/tutur.onnx", [[PY, "export.py"]]),
     ("train", "out/eval/summary.md", [[PY, "eval.py"]]),
 ]

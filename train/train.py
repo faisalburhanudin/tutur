@@ -14,6 +14,8 @@ from huggingface_hub import hf_hub_download
 
 VOICES = ["1271_1831", "1467_2394", "lv_2814", "lv_3205"]
 EPOCHS = int(os.environ.get("EPOCHS", 600))
+# 32 runs out of memory when another process shares the 24 GB GPU.
+BATCH_SIZE = os.environ.get("BATCH_SIZE", "16")
 SPEECH = Path("../speech/out/train")
 WAVS = Path("out/wavs")
 
@@ -76,7 +78,7 @@ def main():
         "--data.config_path",
         "out/config.json",
         "--data.batch_size",
-        "32",
+        BATCH_SIZE,
         "--data.num_workers",
         "8",
         "--model.sample_rate",
@@ -92,7 +94,11 @@ def main():
         "--trainer.default_root_dir",
         "out/run",
     ]
+    ckpts = sorted(Path("out/run").glob("lightning_logs/*/checkpoints/last.ckpt"), key=lambda p: p.stat().st_mtime)
+    if ckpts:
+        sys.argv += ["--ckpt_path", str(ckpts[-1])]
     cli.main()
+    Path("out/run/done").touch()
 
 
 if __name__ == "__main__":
