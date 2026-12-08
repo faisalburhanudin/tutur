@@ -85,8 +85,6 @@ def main():
         "22050",
         "--model.num_speakers",
         str(len(VOICES)),
-        "--model.warmstart_ckpt",
-        base,
         "--model.mos_metric",
         "none",
         "--trainer.max_epochs",
@@ -97,6 +95,8 @@ def main():
     ckpts = sorted(Path("out/run").glob("lightning_logs/*/checkpoints/last.ckpt"), key=lambda p: p.stat().st_mtime)
     if ckpts:
         sys.argv += ["--ckpt_path", str(ckpts[-1])]
+    else:
+        sys.argv += ["--model.warmstart_ckpt", base]
     cli.main()
     Path("out/run/done").touch()
 
