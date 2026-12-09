@@ -18,6 +18,7 @@ EPOCHS = int(os.environ.get("EPOCHS", 600))
 BATCH_SIZE = os.environ.get("BATCH_SIZE", "16")
 SPEECH = Path("../speech/out/train")
 WAVS = Path("out/wavs")
+RUN_DIR = os.environ.get("RUN_DIR", "out/run")
 
 
 CORE_PYX = "https://raw.githubusercontent.com/OHF-Voice/piper1-gpl/v1.8.0/src/piper/train/vits/monotonic_align/core.pyx"
@@ -90,15 +91,15 @@ def main():
         "--trainer.max_epochs",
         str(EPOCHS),
         "--trainer.default_root_dir",
-        "out/run",
+        RUN_DIR,
     ]
-    ckpts = sorted(Path("out/run").glob("lightning_logs/*/checkpoints/last.ckpt"), key=lambda p: p.stat().st_mtime)
+    ckpts = sorted(Path(RUN_DIR).glob("lightning_logs/*/checkpoints/last.ckpt"), key=lambda p: p.stat().st_mtime)
     if ckpts:
         sys.argv += ["--ckpt_path", str(ckpts[-1])]
     else:
         sys.argv += ["--model.warmstart_ckpt", base]
     cli.main()
-    Path("out/run/done").touch()
+    Path(RUN_DIR, "done").touch()
 
 
 if __name__ == "__main__":

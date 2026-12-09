@@ -24,7 +24,7 @@ from piper.phonemize_espeak import EspeakPhonemizer
 from transformers import AutoFeatureExtractor, WavLMForXVector
 
 MODEL = sys.argv[1] if len(sys.argv) > 1 else "out/tutur.onnx"
-OUT = Path("out/eval")
+OUT = Path(os.environ.get("EVAL_DIR", "out/eval"))
 SPEECH = Path("../speech")
 TEACHER = SPEECH / "out/synth"
 SAMPLES = 3

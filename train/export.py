@@ -2,23 +2,27 @@
 
 import functools
 import runpy
+import os
 import shutil
 import sys
+from pathlib import Path
 
 import numpy as np
 import onnx
 import torch
 from onnx import helper, numpy_helper
 
-CKPT = "out/run/lightning_logs/version_0/checkpoints/last.ckpt"
-OUT = "out/tutur.onnx"
+CKPT = sorted(Path(os.environ.get("RUN_DIR", "out/run")).glob("lightning_logs/*/checkpoints/last.ckpt"), key=lambda p: p.stat().st_mtime)[-1]
+print(CKPT)
+EXPORT_DIR = os.environ.get("EXPORT_DIR", "out")
+OUT = f"{EXPORT_DIR}/tutur.onnx"
 
 # torch's default dynamo exporter fails on Piper's spline flow.
 torch.onnx.export = functools.partial(torch.onnx.export, dynamo=False)
-sys.argv = ["export_onnx", "--checkpoint", CKPT, "--output-file", "out/fp32.onnx"]
+sys.argv = ["export_onnx", "--checkpoint", str(CKPT), "--output-file", f"{EXPORT_DIR}/fp32.onnx"]
 runpy.run_module("piper.train.export_onnx", run_name="__main__")
 
-m = onnx.load("out/fp32.onnx")
+m = onnx.load(f"{EXPORT_DIR}/fp32.onnx")
 g = m.graph
 keep, nodes = [], []
 for init in g.initializer:

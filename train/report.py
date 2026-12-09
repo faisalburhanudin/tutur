@@ -1,11 +1,12 @@
 """Write out/eval/summary.md from the results of eval.py."""
 
+import os
 import json
 from pathlib import Path
 
 import pandas as pd
 
-OUT = Path("out/eval")
+OUT = Path(os.environ.get("EVAL_DIR", "out/eval"))
 
 
 def quality(df):
